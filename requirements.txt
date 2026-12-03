@@ -1,0 +1,4 @@
+pymupdf
+pillow
+rapidocr_onnxruntime
+pyinstaller

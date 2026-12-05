@@ -165,6 +165,8 @@ class AdvancedPDFEditor:
         self.temp_rect = None
         self.last_draw = None
         self.ocr_engine = None
+        self.text_edits = {}
+        self.source_path = None
 
         self._build_ui()
 
@@ -367,10 +369,8 @@ class AdvancedPDFEditor:
         self.canvas.bind("<ButtonPress-1>", self.on_mouse_down)
         self.canvas.bind("<B1-Motion>", self.on_mouse_move)
         self.canvas.bind("<ButtonRelease-1>", self.on_mouse_up)
-        self.canvas.bind(
-            "<Double-Button-1>",
-            lambda event: self.edit_selected_text(),
-        )
+        self.canvas.bind("<Double-Button-1>", self.edit_pdf_text_at_event)
+        self.root.bind("<Control-s>", lambda event: self.save_pdf())
         self.root.bind(
             "<Delete>",
             lambda event: self.delete_selected(),
@@ -389,7 +389,11 @@ class AdvancedPDFEditor:
         )
 
         if path:
+            if self.doc:
+                self.doc.close()
             self.doc = fitz.open(path)
+            self.source_path = path
+            self.text_edits = {}
             self.current_page = 0
             self.page_objects = {
                 i: [] for i in range(len(self.doc))
@@ -538,6 +542,60 @@ class AdvancedPDFEditor:
                 width=2,
                 tags="ui",
             )
+
+    def edit_pdf_text_at_event(self, event):
+        """Double-click a real PDF text span and replace its text content."""
+        if not self.doc or self.mode != "select":
+            return
+        page = self.doc[self.current_page]
+        px = self.canvas.canvasx(event.x) / self.zoom
+        py = self.canvas.canvasy(event.y) / self.zoom
+        point = fitz.Point(px, py)
+        candidates = []
+        try:
+            data = page.get_text("dict")
+            for block in data.get("blocks", []):
+                for line in block.get("lines", []):
+                    for span in line.get("spans", []):
+                        text = span.get("text", "").strip()
+                        if not text:
+                            continue
+                        rect = fitz.Rect(span.get("bbox", (0, 0, 0, 0)))
+                        if (rect + (-2, -2, 2, 2)).contains(point):
+                            candidates.append((rect, span))
+        except Exception as exc:
+            messagebox.showerror("PDF Editor", f"Не вдалося прочитати текст сторінки: {exc}")
+            return
+        if not candidates:
+            return
+        rect, span = min(candidates, key=lambda item: item[0].get_area())
+        original = span.get("text", "")
+        replacement = simpledialog.askstring(
+            "Редагування тексту PDF", "Новий текст:", initialvalue=original,
+        )
+        if replacement is None or replacement == original:
+            return
+        color_int = int(span.get("color", 0))
+        color = (
+            ((color_int >> 16) & 255) / 255,
+            ((color_int >> 8) & 255) / 255,
+            (color_int & 255) / 255,
+        )
+        font_name = str(span.get("font", "")).lower()
+        if "times" in font_name:
+            base_font = "tiro"
+        elif "courier" in font_name or "mono" in font_name:
+            base_font = "cour"
+        else:
+            base_font = "helv"
+        edit = (rect, original, replacement, base_font, float(span.get("size", 11)), color)
+        self.text_edits.setdefault(self.current_page, []).append(edit)
+        messagebox.showinfo(
+            "Текст позначено",
+            "Заміна буде застосована під час збереження PDF. "
+            "Зображення та векторна графіка зберігаються; "
+            "складні фони під текстом можуть потребувати ручного відновлення.",
+        )
 
     def add_text_dialog(self):
         if not self.doc:
@@ -963,6 +1021,53 @@ class AdvancedPDFEditor:
         # Створюємо копію документа та додаємо до неї всі об'єкти.
         out_doc = fitz.open()
         out_doc.insert_pdf(self.doc)
+
+        # Replace native text spans first; preserve embedded images and vector graphics.
+        for page_index, edits in self.text_edits.items():
+            if page_index >= len(out_doc):
+                continue
+            page = out_doc[page_index]
+            prepared = []
+            for rect, old_text, new_text, font_name, font_size, color in edits:
+                sample = page.get_pixmap(matrix=fitz.Matrix(1, 1), clip=rect, alpha=False)
+                fill = (1, 1, 1)
+                if sample.width and sample.height:
+                    try:
+                        raw = sample.samples
+                        channels = sample.n
+                        center = ((sample.height // 2) * sample.width + sample.width // 2) * channels
+                        fill = tuple(raw[center + i] / 255 for i in range(3))
+                    except Exception:
+                        pass
+                clean_rect = fitz.Rect(rect)
+                clean_rect.x0 -= 0.6
+                clean_rect.y0 -= 0.4
+                clean_rect.x1 += 0.6
+                clean_rect.y1 += 0.4
+                page.add_redact_annot(clean_rect, fill=fill)
+                prepared.append((clean_rect, new_text, font_name, font_size, color))
+            if prepared:
+                try:
+                    page.apply_redactions(images=0, graphics=0, text=0)
+                except TypeError:
+                    page.apply_redactions(images=0)
+                for rect, new_text, font_name, font_size, color in prepared:
+                    size = max(4.0, font_size)
+                    result = -1
+                    while size >= 4:
+                        result = page.insert_textbox(
+                            rect, new_text, fontname=font_name,
+                            fontsize=size, color=color, overlay=True,
+                        )
+                        if result >= 0:
+                            break
+                        size -= 0.5
+                    if result < 0:
+                        messagebox.showwarning(
+                            "Текст не вмістився",
+                            f"Не вдалося повністю розмістити текст «{new_text}». "
+                            "Збільште область або скоротіть текст.",
+                        )
 
         for page_index, objects in self.page_objects.items():
             if page_index >= len(out_doc):

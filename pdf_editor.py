@@ -1069,6 +1069,43 @@ class AdvancedPDFEditor:
             page = out_doc[page_index]
 
             for obj in objects:
+                if obj.type == "text":
+                    font_map = {
+                        "Arial": "helv",
+                        "Times New Roman": "tiro",
+                        "Courier New": "cour",
+                        "Calibri": "helv",
+                        "Segoe UI": "helv",
+                    }
+                    font_name = font_map.get(obj.font_name, "helv")
+                    color_hex = obj.color.lstrip("#")
+                    try:
+                        text_color = tuple(int(color_hex[i:i + 2], 16) / 255 for i in (0, 2, 4))
+                    except Exception:
+                        text_color = (0, 0, 0)
+                    text_rect = fitz.Rect(
+                        obj.x - obj.w / 2, obj.y - obj.h / 2,
+                        obj.x + obj.w / 2, obj.y + obj.h / 2,
+                    )
+                    font_size = max(4, float(obj.font_size))
+                    rotation = int(round(obj.angle / 90.0) * 90) % 360
+                    result = -1
+                    while font_size >= 4:
+                        result = page.insert_textbox(
+                            text_rect, obj.text, fontname=font_name,
+                            fontsize=font_size, color=text_color,
+                            rotate=rotation, overlay=True,
+                        )
+                        if result >= 0:
+                            break
+                        font_size -= 0.5
+                    if result < 0:
+                        messagebox.showwarning(
+                            "Текст не вмістився",
+                            f"Не вдалося розмістити текст «{obj.text}» на сторінці {page_index + 1}.",
+                        )
+                    continue
+
                 if obj.type == "rect" and obj.color == "erase":
                     # Фізично затираємо вміст під прямокутником.
                     hw = obj.w / 2

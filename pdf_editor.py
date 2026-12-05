@@ -591,7 +591,12 @@ class AdvancedPDFEditor:
         else:
             base_font = "helv"
         edit = (rect, original, replacement, base_font, float(span.get("size", 11)), color)
-        self.text_edits.setdefault(self.current_page, []).append(edit)
+        page_edits = self.text_edits.setdefault(self.current_page, [])
+        page_edits[:] = [
+            existing for existing in page_edits
+            if not fitz.Rect(existing[0]).intersects(rect)
+        ]
+        page_edits.append(edit)
         messagebox.showinfo(
             "Текст позначено",
             "Заміна буде застосована під час збереження PDF. "

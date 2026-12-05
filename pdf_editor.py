@@ -145,8 +145,10 @@ class CanvasObject:
 class AdvancedPDFEditor:
     def __init__(self, root):
         self.root = root
-        self.root.title("PDF Редактор PRO")
-        self.root.geometry("1200x900")
+        self.root.title("PDF Editor — UAServer")
+        self.root.geometry("1360x900")
+        self.root.minsize(980, 680)
+        self.root.configure(bg="#f3f6fa")
 
         try:
             self.root.iconbitmap(resource_path("icon.ico"))
@@ -998,7 +1000,8 @@ class AdvancedPDFEditor:
             self.page_objects[self.current_page].append(obj)
             count += 1
 
-        page.apply_redactions()
+        # Remove the scanned text pixels while retaining vector lines and tables.
+        page.apply_redactions(images=2, graphics=0)
         self.render_page()
 
         messagebox.showinfo(

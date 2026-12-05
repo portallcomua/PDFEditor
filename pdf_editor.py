@@ -1029,16 +1029,9 @@ class AdvancedPDFEditor:
             page = out_doc[page_index]
             prepared = []
             for rect, old_text, new_text, font_name, font_size, color in edits:
-                sample = page.get_pixmap(matrix=fitz.Matrix(1, 1), clip=rect, alpha=False)
+                # White is a predictable fallback; sampling the glyph center could
+                # accidentally sample black text and paint a black patch.
                 fill = (1, 1, 1)
-                if sample.width and sample.height:
-                    try:
-                        raw = sample.samples
-                        channels = sample.n
-                        center = ((sample.height // 2) * sample.width + sample.width // 2) * channels
-                        fill = tuple(raw[center + i] / 255 for i in range(3))
-                    except Exception:
-                        pass
                 clean_rect = fitz.Rect(rect)
                 clean_rect.x0 -= 0.6
                 clean_rect.y0 -= 0.4

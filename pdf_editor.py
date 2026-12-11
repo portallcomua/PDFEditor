@@ -2,8 +2,41 @@ import os
 import sys
 import math
 import io
+import json
+import re
+import threading
+import urllib.request
+import webbrowser
 import tkinter as tk
 from tkinter import filedialog, simpledialog, messagebox, colorchooser, ttk
+
+
+APP_VERSION = "1.0.1"
+GITHUB_RELEASE_API = "https://api.github.com/repos/portallcomua/PDFEditor/releases/latest"
+
+
+def check_for_updates(root):
+    try:
+        request = urllib.request.Request(
+            GITHUB_RELEASE_API,
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "PDFEditor-Updater"},
+        )
+        with urllib.request.urlopen(request, timeout=8) as response:
+            release = json.loads(response.read().decode("utf-8"))
+        latest = str(release.get("tag_name", "")).lstrip("vV")
+        latest_parts = tuple(int(x) for x in re.findall(r"\d+", latest))
+        current_parts = tuple(int(x) for x in re.findall(r"\d+", APP_VERSION))
+        if latest_parts > current_parts:
+            url = str(release.get("html_url") or "https://github.com/portallcomua/PDFEditor/releases/latest")
+            def ask_user():
+                if messagebox.askyesno("PDF Editor", f"Доступна нова версія {latest}. Встановлена версія: {APP_VERSION}. Відкрити сторінку оновлення?"):
+                    webbrowser.open(url)
+            root.after(0, ask_user)
+    except Exception:
+        # Update checks must not block application startup.
+        pass
+
+
 
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 import pymupdf as fitz
@@ -1209,4 +1242,5 @@ class AdvancedPDFEditor:
 if __name__ == "__main__":
     root = tk.Tk()
     app = AdvancedPDFEditor(root)
+    root.after(3000, lambda: threading.Thread(target=check_for_updates, args=(root,), daemon=True).start())
     root.mainloop()
